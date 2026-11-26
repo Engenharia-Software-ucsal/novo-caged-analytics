@@ -12,7 +12,7 @@ variable "aiven_project_name" {
 variable "cloud_name" {
   description = "Região/nuvem da Aiven compatível com o plano selecionado."
   type        = string
-  default     = "do-nyc"
+  default     = "aws-us-east-1"
 }
 
 variable "service_name" {
@@ -22,9 +22,9 @@ variable "service_name" {
 }
 
 variable "pg_plan" {
-  description = "Plano do serviço PostgreSQL na Aiven (Free Tier)."
+  description = "Plano do serviço PostgreSQL na Aiven (Free Tier 1 GB)."
   type        = string
-  default     = "free-1-5gb"
+  default     = "free-1-1gb"
 }
 
 variable "pg_version" {
