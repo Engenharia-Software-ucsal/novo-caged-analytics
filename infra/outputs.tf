@@ -16,6 +16,7 @@ output "pg_user" {
 output "pg_dbname" {
   description = "Nome do banco de dados padrão."
   value       = aiven_pg.prismavarejo.pg[0].dbname
+  sensitive   = true
 }
 
 output "pg_password" {
