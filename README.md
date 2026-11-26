@@ -303,6 +303,18 @@ pip install -r requirements.txt
 
 ---
 
+### Dashboard Interativo (Streamlit)
+
+Com o `.env` configurado (Aiven Cloud ou PostgreSQL local):
+
+```bash
+.venv/bin/streamlit run dashboard/app.py
+```
+
+O painel abrirá em `http://localhost:8501` com filtros interativos (período, região, gênero, faixa de renda e canal), KPIs executivos, os 5 gráficos interseccionais (com proteção LGPD `HAVING COUNT(DISTINCT c.id_cliente) >= 5`), análise de avaliações e monitoramento de volumetria (`pg_database_size`).
+
+---
+
 ### Execução dos Testes Automatizados (`pytest -v`)
 
 Para executar apenas os testes unitários e de contrato (sem necessidade de Docker):
