@@ -7,6 +7,7 @@ from pathlib import Path
 
 import psycopg
 from dotenv import load_dotenv
+from psycopg.conninfo import make_conninfo
 
 SCHEMA_PATH = Path("sql/schema.sql")
 PROCESSED_DIR = Path("data/processed")
@@ -29,7 +30,14 @@ def get_conninfo() -> str:
     user = os.environ["PGUSER"]
     password = os.environ["PGPASSWORD"]
     sslmode = os.getenv("PGSSLMODE", "require")
-    return f"host={host} port={port} dbname={dbname} user={user} password={password} sslmode={sslmode}"
+    return make_conninfo(
+        host=host,
+        port=port,
+        dbname=dbname,
+        user=user,
+        password=password,
+        sslmode=sslmode,
+    )
 
 
 def load_to_postgres(

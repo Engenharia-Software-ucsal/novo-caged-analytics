@@ -154,13 +154,12 @@ def transform_all(
     pdv["id_produto"] = pd.to_numeric(pdv["id_produto"], errors="coerce")
     pdv["quantidade"] = pd.to_numeric(pdv["quantidade"], errors="coerce")
     pdv["preco_unitario"] = pdv["preco_unitario"].map(parse_brl_currency)
-    pdv["valor_total"] = pdv["valor_total"].map(parse_brl_currency)
     pdv["data_venda"] = pd.to_datetime(pdv["data_venda"], format="%d/%m/%Y", errors="coerce")
     pdv = pdv.dropna(subset=["id_venda", "id_cliente", "id_produto", "quantidade", "preco_unitario", "data_venda"])
     pdv["canal_venda"] = "LOJA_FISICA"
 
     pdv_vendas = (
-        pdv[["id_venda", "id_cliente", "data_venda", "valor_total", "canal_venda"]]
+        pdv[["id_venda", "id_cliente", "data_venda", "canal_venda"]]
         .drop_duplicates(subset=["id_venda"])
     )
     pdv_itens = pdv[["id_venda", "id_produto", "quantidade", "preco_unitario"]].copy()
@@ -220,10 +219,9 @@ def transform_all(
         .drop_duplicates(subset=["id_avaliacao"])
         .drop_duplicates(subset=["id_venda"])
     )
-    classified = avaliacoes["comentario"].map(classify_review)
-    avaliacoes["sentimento"] = [c[0] for c in classified]
-    avaliacoes["tema_reclamacao"] = [c[1] for c in classified]
-    avaliacoes["resumo_texto"] = [c[2] for c in classified]
+    avaliacoes[["sentimento", "tema_reclamacao", "resumo_texto"]] = (
+        avaliacoes["comentario"].map(classify_review).tolist()
+    )
     avaliacoes = avaliacoes[
         ["id_avaliacao", "id_venda", "sentimento", "tema_reclamacao", "resumo_texto"]
     ].reset_index(drop=True)

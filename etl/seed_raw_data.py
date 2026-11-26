@@ -50,12 +50,9 @@ def _format_brl(value: float) -> str:
 
 
 def _random_cpf(rng: random.Random) -> str:
-    digits = [rng.randint(0, 9) for _ in range(11)]
     return (
-        f"{digits[0]}{digits[1]}{digits[2]}."
-        f"{digits[3]}{digits[4]}{digits[5]}."
-        f"{digits[6]}{digits[7]}{digits[8]}-"
-        f"{digits[9]}{digits[10]}"
+        f"{rng.randint(0, 999):03d}.{rng.randint(0, 999):03d}."
+        f"{rng.randint(0, 999):03d}-{rng.randint(0, 99):02d}"
     )
 
 

@@ -10,11 +10,14 @@ from etl.main import run_pipeline
 from etl.seed_raw_data import generate_raw_data
 
 
+DEFAULT_CONNINFO = (
+    "host=localhost port=5432 dbname=prismavarejo "
+    "user=prisma_user password=prisma_local_password sslmode=disable"
+)
+
+
 def _local_pg_available() -> bool:
-    conninfo = os.getenv(
-        "TEST_PG_CONNINFO",
-        "host=localhost port=5432 dbname=prismavarejo user=prisma_user password=prisma_local_password sslmode=disable",
-    )
+    conninfo = os.getenv("TEST_PG_CONNINFO", DEFAULT_CONNINFO)
     try:
         with psycopg.connect(conninfo, connect_timeout=2):
             return True
@@ -36,10 +39,7 @@ def test_get_conninfo_defaults_to_sslmode_require(monkeypatch):
 
 @pytest.mark.skipif(not _local_pg_available(), reason="PostgreSQL 16 local (docker-compose) não está rodando")
 def test_end_to_end_pipeline_idempotency_and_analytics(tmp_path: Path):
-    conninfo = os.getenv(
-        "TEST_PG_CONNINFO",
-        "host=localhost port=5432 dbname=prismavarejo user=prisma_user password=prisma_local_password sslmode=disable",
-    )
+    conninfo = os.getenv("TEST_PG_CONNINFO", DEFAULT_CONNINFO)
     raw_dir = tmp_path / "raw"
     processed_dir = tmp_path / "processed"
     ref_date = date(2026, 11, 26)
