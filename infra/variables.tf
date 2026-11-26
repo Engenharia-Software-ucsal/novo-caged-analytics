@@ -10,9 +10,9 @@ variable "aiven_project_name" {
 }
 
 variable "cloud_name" {
-  description = "Região/nuvem da Aiven compatível com o plano selecionado."
+  description = "Região/nuvem da Aiven compatível com o plano Free Tier (DigitalOcean/UpCloud)."
   type        = string
-  default     = "aws-us-east-1"
+  default     = "do-nyc"
 }
 
 variable "service_name" {
