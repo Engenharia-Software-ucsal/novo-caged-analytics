@@ -3,7 +3,40 @@ import json
 from datetime import date
 from pathlib import Path
 
-from etl.seed_raw_data import generate_raw_data
+from etl.seed_raw_data import ARCHIVE_PATH, generate_raw_data, generate_raw_data_from_olist
+
+
+def test_generate_raw_data_from_olist_when_archive_present(tmp_path: Path):
+    if not ARCHIVE_PATH.exists():
+        return
+
+    outputs = generate_raw_data_from_olist(
+        archive_path=ARCHIVE_PATH,
+        output_dir=tmp_path,
+        seed=42,
+        max_orders=300,
+    )
+    assert set(outputs.keys()) == {"clientes", "produtos", "vendas_pdv", "vendas_ecommerce", "avaliacoes"}
+    for path in outputs.values():
+        assert path.exists() and path.stat().st_size > 0
+
+    with outputs["clientes"].open("r", encoding="utf-8") as f:
+        clientes_rows = list(csv.DictReader(f, delimiter=";"))
+    assert len(clientes_rows) > 0
+    assert set(r["regiao"] for r in clientes_rows).intersection({"Sudeste", "Sul", "Nordeste", "Centro-Oeste", "Norte"})
+
+    with outputs["produtos"].open("r", encoding="utf-8") as f:
+        produtos_rows = list(csv.DictReader(f, delimiter=";"))
+    assert len(produtos_rows) > 0
+    assert all(r["preco"].startswith("R$ ") for r in produtos_rows)
+
+    ecom_orders = json.loads(outputs["vendas_ecommerce"].read_text(encoding="utf-8"))
+    assert len(ecom_orders) > 0
+    assert ecom_orders[0]["data_venda"].startswith("201")
+
+    review_lines = outputs["avaliacoes"].read_text(encoding="utf-8").splitlines()
+    assert len(review_lines) > 0
+    assert all(len(line.split("|", 2)) == 3 for line in review_lines)
 
 
 def test_generate_raw_data_creates_all_five_sources_with_expected_variety(tmp_path: Path):

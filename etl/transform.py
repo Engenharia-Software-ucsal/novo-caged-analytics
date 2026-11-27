@@ -15,6 +15,7 @@ PROCESSED_DIR = Path("data/processed")
 POSITIVE_WORDS = {
     "excelente",
     "otimo",
+    "otima",
     "rapida",
     "rapido",
     "impecavel",
@@ -22,10 +23,30 @@ POSITIVE_WORDS = {
     "justo",
     "educacao",
     "perfeito",
+    "perfeita",
     "satisfeito",
+    "satisfeita",
+    "adorei",
+    "gostei",
+    "amei",
+    "parabens",
+    "antes do prazo",
+    "chegou antes",
+    "confiavel",
+    "maravilhoso",
+    "maravilhosa",
+    "certinho",
+    "bem embalado",
+    "bom",
+    "boa",
+    "lindo",
+    "linda",
 }
 NEGATIVE_WORDS = {
     "atraso",
+    "atrasou",
+    "atrasado",
+    "atrasada",
     "defeito",
     "pessimo",
     "pessima",
@@ -36,12 +57,91 @@ NEGATIVE_WORDS = {
     "caro",
     "nao vale",
     "abaixo",
+    "nao recebi",
+    "nao chegou",
+    "nunca chegou",
+    "nao recomendo",
+    "errado",
+    "errada",
+    "quebrado",
+    "quebrada",
+    "danificado",
+    "danificada",
+    "ruim",
+    "horrivel",
+    "cancelado",
+    "cancelada",
+    "faltando",
+    "faltou",
+    "decepcionado",
+    "decepcionada",
+    "decepcao",
+    "insatisfeito",
+    "insatisfeita",
+    "estragado",
+    "avaria",
 }
 THEME_KEYWORDS: list[tuple[str, tuple[str, ...]]] = [
-    ("ENTREGA", ("entrega", "atraso", "transportadora", "rastreamento", "embalagem", "prazo")),
-    ("PRODUTO", ("produto", "defeito", "qualidade", "tela", "troca")),
-    ("ATENDIMENTO", ("atendimento", "suporte", "pos-venda", "educacao", "responder")),
-    ("PRECO", ("preco", "caro", "custo-beneficio", "valor")),
+    (
+        "ENTREGA",
+        (
+            "entrega",
+            "atraso",
+            "atrasou",
+            "atrasado",
+            "atrasada",
+            "transportadora",
+            "rastreamento",
+            "embalagem",
+            "prazo",
+            "correio",
+            "correios",
+            "chegou",
+            "frete",
+            "envio",
+            "entregue",
+            "nao recebi",
+        ),
+    ),
+    (
+        "PRODUTO",
+        (
+            "produto",
+            "defeito",
+            "qualidade",
+            "tela",
+            "troca",
+            "quebrado",
+            "quebrada",
+            "danificado",
+            "danificada",
+            "errado",
+            "errada",
+            "tamanho",
+            "material",
+            "funciona",
+            "faltando",
+            "avaria",
+        ),
+    ),
+    (
+        "ATENDIMENTO",
+        (
+            "atendimento",
+            "suporte",
+            "pos-venda",
+            "educacao",
+            "responder",
+            "vendedor",
+            "loja",
+            "contato",
+            "resposta",
+            "cancelamento",
+            "estorno",
+            "reembolso",
+        ),
+    ),
+    ("PRECO", ("preco", "caro", "barato", "custo-beneficio", "valor", "desconto", "promocao")),
 ]
 
 
@@ -117,10 +217,6 @@ def transform_all(
     reference_date: date | None = None,
 ) -> dict[str, pd.DataFrame]:
     """Executa limpeza, tipagem, LGPD, recorte de 24 meses e integridade referencial."""
-    ref_date = reference_date or date.today()
-    cutoff_date = pd.Timestamp(ref_date - timedelta(days=730))
-    ref_ts = pd.Timestamp(ref_date)
-
     # 1. Clientes (descarta cpf e email — LGPD)
     clientes = raw["clientes"].copy()
     clientes = clientes.drop(columns=[c for c in ("cpf", "email") if c in clientes.columns])
@@ -182,6 +278,13 @@ def transform_all(
     vendas = pd.concat([pdv_vendas, ecom_vendas], ignore_index=True).drop_duplicates(subset=["id_venda"])
     vendas["id_venda"] = vendas["id_venda"].astype(int)
     vendas["id_cliente"] = vendas["id_cliente"].astype(int)
+    if reference_date is not None:
+        ref_ts = pd.Timestamp(reference_date)
+    elif not vendas.empty:
+        ref_ts = vendas["data_venda"].max()
+    else:
+        ref_ts = pd.Timestamp(date.today())
+    cutoff_date = ref_ts - pd.Timedelta(days=730)
     vendas = vendas[vendas["data_venda"].between(cutoff_date, ref_ts)]
     vendas = vendas[vendas["id_cliente"].isin(clientes["id_cliente"])]
 

@@ -18,6 +18,7 @@ infra/terraform.tfvars
 infra/*.auto.tfvars
 
 # Raw and generated data
+archive.zip
 data/raw/
 data/processed/*.csv
 

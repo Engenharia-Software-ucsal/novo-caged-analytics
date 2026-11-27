@@ -135,9 +135,18 @@ with tab_inter:
         )
         st.plotly_chart(fig4, width="stretch")
 
-    st.subheader("5. Faixa de Renda × Categoria de Produto (Preferência de Consumo)")
+    st.subheader("5. Faixa de Renda × Categoria de Produto (Top 15 Categorias por Faturamento)")
+    rc_df = data["renda_categoria"]
+    if not rc_df.empty:
+        top_cats = (
+            rc_df.groupby("categoria")["faturamento_categoria"]
+            .sum()
+            .nlargest(15)
+            .index.tolist()
+        )
+        rc_df = rc_df[rc_df["categoria"].isin(top_cats)]
     fig5 = px.density_heatmap(
-        data["renda_categoria"],
+        rc_df,
         x="categoria",
         y="faixa_renda",
         z="faturamento_categoria",
