@@ -1,95 +1,121 @@
--- PrismaVarejo — Métricas Interseccionais Obrigatórias (LGPD: HAVING >= 5) e Volumetria
+-- Novo CAGED (PDET/MTE) — Métricas Interseccionais ODS 5 & 18, Funil de Liderança, Turnover e Volumetria
+-- Conformidade LGPD: todas as consultas agregadas aplicam HAVING COUNT(*) >= 5
 
--- 1. Gênero x Faixa Etária: Frequência média de compras por cliente
+-- 1. ODS 5 & 18 — GAP Salarial Interseccional (Gênero x Raça/Cor) com Média, Mediana e Salário/Hora
+WITH grupos AS (
+    SELECT
+        p.sexo,
+        p.raca_cor,
+        COUNT(*) AS total_movimentacoes,
+        ROUND(AVG(f.salario_mensal), 2) AS media_salarial,
+        ROUND(PERCENTILE_CONT(0.5) WITHIN GROUP (ORDER BY f.salario_mensal)::NUMERIC, 2) AS mediana_salarial,
+        ROUND(AVG(f.salario_hora), 2) AS salario_hora_medio,
+        SUM(f.saldo_movimentacao) AS saldo_liquido
+    FROM fato_movimentacoes_caged f
+    JOIN dim_perfil_demografico p ON p.id_perfil = f.id_perfil
+    GROUP BY p.sexo, p.raca_cor
+    HAVING COUNT(*) >= 5
+),
+ref AS (
+    SELECT MAX(media_salarial) FILTER (WHERE sexo = 'MASCULINO' AND raca_cor = 'BRANCA') AS ref_salario
+    FROM grupos
+)
 SELECT
-    c.genero,
-    c.faixa_etaria,
-    COUNT(DISTINCT c.id_cliente) AS clientes_unicos,
-    COUNT(v.id_venda) AS total_vendas,
-    ROUND(COUNT(v.id_venda)::NUMERIC / COUNT(DISTINCT c.id_cliente), 2) AS frequencia_media_compras
-FROM clientes c
-JOIN vendas v ON v.id_cliente = c.id_cliente
-GROUP BY c.genero, c.faixa_etaria
-HAVING COUNT(DISTINCT c.id_cliente) >= 5
-ORDER BY c.genero, c.faixa_etaria;
+    g.sexo,
+    g.raca_cor,
+    g.total_movimentacoes,
+    g.media_salarial,
+    g.mediana_salarial,
+    g.salario_hora_medio,
+    g.saldo_liquido,
+    ROUND(100.0 * (g.media_salarial - r.ref_salario) / NULLIF(r.ref_salario, 0), 2) AS gap_salarial_pct
+FROM grupos g
+CROSS JOIN ref r
+ORDER BY g.media_salarial DESC;
 
--- 2. Região x Faixa de Renda: Ticket médio e faturamento total
+-- 2. Funil de Liderança Corporativa (Nível Hierárquico CBO x Gênero x Raça/Cor)
 SELECT
-    c.regiao,
-    c.faixa_renda,
-    COUNT(DISTINCT c.id_cliente) AS clientes_unicos,
-    COUNT(v.id_venda) AS total_vendas,
-    ROUND(AVG(v.valor_total), 2) AS ticket_medio,
-    ROUND(SUM(v.valor_total), 2) AS faturamento_total
-FROM clientes c
-JOIN vendas v ON v.id_cliente = c.id_cliente
-GROUP BY c.regiao, c.faixa_renda
-HAVING COUNT(DISTINCT c.id_cliente) >= 5
-ORDER BY faturamento_total DESC;
-
--- 3. Gênero x Região: Volume de vendas e participação regional
-SELECT
-    c.regiao,
-    c.genero,
-    COUNT(DISTINCT c.id_cliente) AS clientes_unicos,
-    COUNT(v.id_venda) AS volume_vendas,
-    ROUND(SUM(v.valor_total), 2) AS faturamento_total,
+    o.nivel_hierarquico,
+    p.sexo,
+    p.raca_cor,
+    COUNT(*) AS total_movimentacoes,
     ROUND(
-        100.0 * COUNT(v.id_venda) / SUM(COUNT(v.id_venda)) OVER (PARTITION BY c.regiao),
+        100.0 * COUNT(*) / SUM(COUNT(*)) OVER (PARTITION BY o.nivel_hierarquico),
         2
-    ) AS participacao_regional_pct
-FROM clientes c
-JOIN vendas v ON v.id_cliente = c.id_cliente
-GROUP BY c.regiao, c.genero
-HAVING COUNT(DISTINCT c.id_cliente) >= 5
-ORDER BY c.regiao, volume_vendas DESC;
+    ) AS participacao_nivel_pct,
+    ROUND(AVG(f.salario_mensal), 2) AS media_salarial,
+    ROUND(AVG(f.salario_hora), 2) AS salario_hora_medio
+FROM fato_movimentacoes_caged f
+JOIN dim_ocupacao_cbo o ON o.codigo_cbo = f.codigo_cbo
+JOIN dim_perfil_demografico p ON p.id_perfil = f.id_perfil
+GROUP BY o.nivel_hierarquico, p.sexo, p.raca_cor
+HAVING COUNT(*) >= 5
+ORDER BY o.nivel_hierarquico, participacao_nivel_pct DESC;
 
--- 4. Idade (Faixa Etária) x Canal de Venda: Participação / conversão entre loja física e e-commerce
+-- 3. Dinâmica de Emprego Formal e Turnover Setorial (Setor CNAE x Ano)
 SELECT
-    c.faixa_etaria,
-    v.canal_venda,
-    COUNT(DISTINCT c.id_cliente) AS clientes_unicos,
-    COUNT(v.id_venda) AS total_pedidos,
+    t.ano,
+    s.macrossetor,
+    s.nome_secao,
+    COUNT(*) AS total_movimentacoes,
+    COUNT(*) FILTER (WHERE f.saldo_movimentacao = 1) AS admissoes,
+    COUNT(*) FILTER (WHERE f.saldo_movimentacao = -1) AS desligamentos,
+    SUM(f.saldo_movimentacao) AS saldo_liquido,
     ROUND(
-        100.0 * COUNT(v.id_venda) / SUM(COUNT(v.id_venda)) OVER (PARTITION BY c.faixa_etaria),
+        100.0 * COUNT(*) FILTER (WHERE f.saldo_movimentacao = -1) / NULLIF(COUNT(*), 0),
         2
-    ) AS participacao_canal_pct
-FROM clientes c
-JOIN vendas v ON v.id_cliente = c.id_cliente
-GROUP BY c.faixa_etaria, v.canal_venda
-HAVING COUNT(DISTINCT c.id_cliente) >= 5
-ORDER BY c.faixa_etaria, v.canal_venda;
+    ) AS taxa_desligamento_pct,
+    ROUND(AVG(f.salario_mensal), 2) AS media_salarial
+FROM fato_movimentacoes_caged f
+JOIN dim_tempo t ON t.competencia = f.competencia
+JOIN dim_setor_cnae s ON s.codigo_secao = f.codigo_secao
+GROUP BY t.ano, s.macrossetor, s.nome_secao
+HAVING COUNT(*) >= 5
+ORDER BY t.ano DESC, total_movimentacoes DESC;
 
--- 5. Renda x Categoria de Produto: Preferência de consumo por faixa socioeconômica
+-- 4. Disparidade Regional (Região x Gênero x Raça/Cor)
 SELECT
-    c.faixa_renda,
-    p.categoria,
-    COUNT(DISTINCT c.id_cliente) AS clientes_unicos,
-    SUM(iv.quantidade) AS total_itens_vendidos,
-    ROUND(SUM(iv.quantidade * iv.preco_unitario), 2) AS faturamento_categoria,
-    ROUND(
-        100.0 * SUM(iv.quantidade * iv.preco_unitario)
-        / SUM(SUM(iv.quantidade * iv.preco_unitario)) OVER (PARTITION BY c.faixa_renda),
-        2
-    ) AS participacao_renda_pct
-FROM clientes c
-JOIN vendas v ON v.id_cliente = c.id_cliente
-JOIN itens_venda iv ON iv.id_venda = v.id_venda
-JOIN produtos p ON p.id_produto = iv.id_produto
-GROUP BY c.faixa_renda, p.categoria
-HAVING COUNT(DISTINCT c.id_cliente) >= 5
-ORDER BY c.faixa_renda, faturamento_categoria DESC;
+    l.regiao,
+    p.sexo,
+    p.raca_cor,
+    COUNT(*) AS total_movimentacoes,
+    ROUND(AVG(f.salario_mensal), 2) AS media_salarial,
+    ROUND(PERCENTILE_CONT(0.5) WITHIN GROUP (ORDER BY f.salario_mensal)::NUMERIC, 2) AS mediana_salarial,
+    ROUND(AVG(f.salario_hora), 2) AS salario_hora_medio,
+    SUM(f.saldo_movimentacao) AS saldo_liquido
+FROM fato_movimentacoes_caged f
+JOIN dim_localidade l ON l.codigo_uf = f.codigo_uf
+JOIN dim_perfil_demografico p ON p.id_perfil = f.id_perfil
+GROUP BY l.regiao, p.sexo, p.raca_cor
+HAVING COUNT(*) >= 5
+ORDER BY l.regiao, media_salarial DESC;
 
--- 6. Validação de Carga: Contagem de registros por tabela
-SELECT 'clientes' AS tabela, COUNT(*) AS total_registros FROM clientes
+-- 5. Retorno Educacional Interseccional (Escolaridade x Gênero x Raça/Cor)
+SELECT
+    p.escolaridade,
+    p.sexo,
+    p.raca_cor,
+    COUNT(*) AS total_movimentacoes,
+    ROUND(AVG(f.salario_mensal), 2) AS media_salarial,
+    ROUND(AVG(f.salario_hora), 2) AS salario_hora_medio
+FROM fato_movimentacoes_caged f
+JOIN dim_perfil_demografico p ON p.id_perfil = f.id_perfil
+GROUP BY p.escolaridade, p.sexo, p.raca_cor
+HAVING COUNT(*) >= 5
+ORDER BY p.escolaridade, media_salarial DESC;
+
+-- 6. Validação de Carga: Contagem de registros nas 6 tabelas do Star Schema
+SELECT 'dim_tempo' AS tabela, COUNT(*) AS total_registros FROM dim_tempo
 UNION ALL
-SELECT 'produtos', COUNT(*) FROM produtos
+SELECT 'dim_localidade', COUNT(*) FROM dim_localidade
 UNION ALL
-SELECT 'vendas', COUNT(*) FROM vendas
+SELECT 'dim_setor_cnae', COUNT(*) FROM dim_setor_cnae
 UNION ALL
-SELECT 'itens_venda', COUNT(*) FROM itens_venda
+SELECT 'dim_ocupacao_cbo', COUNT(*) FROM dim_ocupacao_cbo
 UNION ALL
-SELECT 'avaliacoes_clientes', COUNT(*) FROM avaliacoes_clientes;
+SELECT 'dim_perfil_demografico', COUNT(*) FROM dim_perfil_demografico
+UNION ALL
+SELECT 'fato_movimentacoes_caged', COUNT(*) FROM fato_movimentacoes_caged;
 
 -- 7. Monitoramento de Volumetria (Limite de 1 GB — Aiven Free Tier)
 SELECT

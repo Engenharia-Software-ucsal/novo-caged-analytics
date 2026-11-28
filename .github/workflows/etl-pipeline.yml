@@ -1,4 +1,4 @@
-name: PrismaVarejo ETL Pipeline
+name: Novo CAGED Analytics ETL Pipeline
 
 on:
   push:
@@ -19,7 +19,7 @@ jobs:
           python-version: "3.11"
       - name: Install dependencies
         run: pip install -r requirements.txt
-      - name: Run unit tests
+      - name: Run unit and contract tests
         run: pytest -v -k "not integration"
 
   run-etl:
@@ -40,7 +40,7 @@ jobs:
           python-version: "3.11"
       - name: Install dependencies
         run: pip install -r requirements.txt
-      - name: Generate reproducible raw data
+      - name: Fetch official Novo CAGED data (FTP MTPS)
         run: python -m etl.seed_raw_data
       - name: Execute ETL pipeline to Aiven PostgreSQL
         run: python -m etl.main

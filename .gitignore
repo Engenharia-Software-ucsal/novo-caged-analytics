@@ -10,15 +10,16 @@ __pycache__/
 !.env.example
 
 # Terraform
-infra/.terraform/
-infra/.terraform.lock.hcl
-infra/*.tfstate
-infra/*.tfstate.*
-infra/terraform.tfvars
-infra/*.auto.tfvars
+terraform/.terraform/
+terraform/.terraform.lock.hcl
+terraform/*.tfstate
+terraform/*.tfstate.*
+terraform/terraform.tfvars
+terraform/*.auto.tfvars
 
 # Raw and generated data
 archive.zip
+data/caged/
 data/raw/
 data/processed/*.csv
 

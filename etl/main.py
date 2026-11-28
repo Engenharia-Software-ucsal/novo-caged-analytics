@@ -1,8 +1,7 @@
-"""Orquestrador principal do pipeline ETL PrismaVarejo."""
+"""Orquestrador principal do pipeline ETL Novo CAGED (PDET/MTE — ODS 5 & 18)."""
 
 from __future__ import annotations
 
-from datetime import date
 from pathlib import Path
 
 from etl.extract import RAW_DIR, extract_raw_data
@@ -14,19 +13,18 @@ def run_pipeline(
     raw_dir: Path = RAW_DIR,
     processed_dir: Path = PROCESSED_DIR,
     schema_path: Path = SCHEMA_PATH,
-    reference_date: date | None = None,
     conninfo: str | None = None,
 ) -> dict:
-    """Executa Extract -> Transform -> Export CSV -> Load PostgreSQL."""
+    """Executa Extract -> Transform (Star Schema) -> Export CSV -> Load PostgreSQL."""
     raw = extract_raw_data(raw_dir)
-    transformed = transform_all(raw, reference_date=reference_date)
+    transformed = transform_all(raw)
     export_processed_data(transformed, processed_dir)
     return load_to_postgres(processed_dir=processed_dir, schema_path=schema_path, conninfo=conninfo)
 
 
 def main() -> None:
     summary = run_pipeline()
-    print("Pipeline PrismaVarejo concluído com sucesso!")
+    print("Pipeline Novo CAGED (ODS 5 & 18) concluído com sucesso!")
     for table, count in summary["counts"].items():
         print(f"  - {table}: {count:,} registros")
     print(

@@ -1,8 +1,6 @@
-"""Consultas SQL parametrizadas e compatíveis com LGPD para o dashboard PrismaVarejo."""
+"""Consultas SQL parametrizadas (Star Schema Novo CAGED + LGPD HAVING >= 5) para o dashboard."""
 
 from __future__ import annotations
-
-from datetime import date
 
 import pandas as pd
 import psycopg
@@ -11,27 +9,41 @@ from etl.load import get_conninfo
 
 
 def _build_where(
-    start_date: date,
-    end_date: date,
+    anos: list[int],
     regioes: list[str],
-    generos: list[str],
-    faixas_renda: list[str],
-    canais: list[str],
+    ufs: list[str],
+    sexos: list[str],
+    racas: list[str],
+    faixas_etarias: list[str],
+    escolaridades: list[str] | None = None,
+    macrossetores: list[str] | None = None,
 ) -> tuple[str, list]:
-    clauses = ["v.data_venda BETWEEN %s AND %s"]
-    params: list = [start_date, end_date]
+    clauses: list[str] = ["1 = 1"]
+    params: list = []
+    if anos:
+        clauses.append("t.ano = ANY(%s)")
+        params.append(anos)
     if regioes:
-        clauses.append("c.regiao = ANY(%s)")
+        clauses.append("l.regiao = ANY(%s)")
         params.append(regioes)
-    if generos:
-        clauses.append("c.genero = ANY(%s)")
-        params.append(generos)
-    if faixas_renda:
-        clauses.append("c.faixa_renda = ANY(%s)")
-        params.append(faixas_renda)
-    if canais:
-        clauses.append("v.canal_venda = ANY(%s)")
-        params.append(canais)
+    if ufs:
+        clauses.append("l.sigla_uf = ANY(%s)")
+        params.append(ufs)
+    if sexos:
+        clauses.append("p.sexo = ANY(%s)")
+        params.append(sexos)
+    if racas:
+        clauses.append("p.raca_cor = ANY(%s)")
+        params.append(racas)
+    if faixas_etarias:
+        clauses.append("p.faixa_etaria = ANY(%s)")
+        params.append(faixas_etarias)
+    if escolaridades:
+        clauses.append("p.escolaridade = ANY(%s)")
+        params.append(escolaridades)
+    if macrossetores:
+        clauses.append("s.macrossetor = ANY(%s)")
+        params.append(macrossetores)
     return " AND ".join(clauses), params
 
 
@@ -44,192 +56,217 @@ def _query_df(conn: psycopg.Connection, sql: str, params: list | None = None) ->
 
 
 def load_filter_options(conninfo: str | None = None) -> dict:
-    """Retorna limites de data e valores distintos para os filtros do dashboard."""
+    """Retorna opções distintas para os filtros cruzados do dashboard."""
     with psycopg.connect(conninfo or get_conninfo()) as conn:
         with conn.cursor() as cur:
-            cur.execute("SELECT MIN(data_venda), MAX(data_venda) FROM vendas;")
-            min_date, max_date = cur.fetchone()
-            cur.execute("SELECT DISTINCT regiao FROM clientes ORDER BY regiao;")
+            cur.execute("SELECT DISTINCT ano FROM dim_tempo ORDER BY ano;")
+            anos = [int(r[0]) for r in cur.fetchall()]
+            cur.execute("SELECT DISTINCT regiao FROM dim_localidade ORDER BY regiao;")
             regioes = [r[0] for r in cur.fetchall()]
-            cur.execute("SELECT DISTINCT genero FROM clientes ORDER BY genero;")
-            generos = [r[0] for r in cur.fetchall()]
-            cur.execute("SELECT DISTINCT faixa_renda FROM clientes ORDER BY faixa_renda;")
-            faixas_renda = [r[0] for r in cur.fetchall()]
-            cur.execute("SELECT DISTINCT canal_venda FROM vendas ORDER BY canal_venda;")
-            canais = [r[0] for r in cur.fetchall()]
+            cur.execute("SELECT sigla_uf, regiao FROM dim_localidade ORDER BY sigla_uf;")
+            uf_regiao = [(r[0], r[1]) for r in cur.fetchall()]
+            cur.execute("SELECT DISTINCT sexo FROM dim_perfil_demografico ORDER BY sexo;")
+            sexos = [r[0] for r in cur.fetchall()]
+            cur.execute("SELECT DISTINCT raca_cor FROM dim_perfil_demografico ORDER BY raca_cor;")
+            racas = [r[0] for r in cur.fetchall()]
+            cur.execute("SELECT DISTINCT faixa_etaria FROM dim_perfil_demografico ORDER BY faixa_etaria;")
+            faixas_etarias = [r[0] for r in cur.fetchall()]
+            cur.execute("SELECT DISTINCT escolaridade FROM dim_perfil_demografico ORDER BY escolaridade;")
+            escolaridades = [r[0] for r in cur.fetchall()]
+            cur.execute("SELECT DISTINCT macrossetor FROM dim_setor_cnae ORDER BY macrossetor;")
+            macrossetores = [r[0] for r in cur.fetchall()]
+
     return {
-        "min_date": min_date,
-        "max_date": max_date,
+        "anos": anos,
         "regioes": regioes,
-        "generos": generos,
-        "faixas_renda": faixas_renda,
-        "canais": canais,
+        "ufs": [u for u, _ in uf_regiao],
+        "uf_to_regiao": dict(uf_regiao),
+        "sexos": sexos,
+        "racas": racas,
+        "faixas_etarias": faixas_etarias,
+        "escolaridades": escolaridades,
+        "macrossetores": macrossetores,
     }
 
 
 def fetch_dashboard_data(
-    start_date: date,
-    end_date: date,
+    anos: list[int],
     regioes: list[str],
-    generos: list[str],
-    faixas_renda: list[str],
-    canais: list[str],
+    ufs: list[str],
+    sexos: list[str],
+    racas: list[str],
+    faixas_etarias: list[str],
+    escolaridades: list[str] | None = None,
+    macrossetores: list[str] | None = None,
     conninfo: str | None = None,
 ) -> dict:
-    """Executa KPIs, 5 métricas interseccionais (LGPD HAVING >= 5), avaliações e volumetria."""
-    where_sql, params = _build_where(start_date, end_date, regioes, generos, faixas_renda, canais)
+    """Executa KPIs, análises ODS 5 & 18 (HAVING >= 5), Funil de Liderança, Turnover e Volumetria."""
+    where_sql, params = _build_where(
+        anos, regioes, ufs, sexos, racas, faixas_etarias, escolaridades, macrossetores
+    )
+
+    base_joins = """
+        FROM fato_movimentacoes_caged f
+        JOIN dim_tempo t ON t.competencia = f.competencia
+        JOIN dim_localidade l ON l.codigo_uf = f.codigo_uf
+        JOIN dim_setor_cnae s ON s.codigo_secao = f.codigo_secao
+        JOIN dim_ocupacao_cbo o ON o.codigo_cbo = f.codigo_cbo
+        JOIN dim_perfil_demografico p ON p.id_perfil = f.id_perfil
+    """
 
     with psycopg.connect(conninfo or get_conninfo()) as conn:
         kpis_df = _query_df(
             conn,
             f"""
             SELECT
-                COALESCE(SUM(v.valor_total), 0)::FLOAT AS faturamento_total,
-                COUNT(v.id_venda)::INT AS total_vendas,
-                COALESCE(ROUND(AVG(v.valor_total), 2), 0)::FLOAT AS ticket_medio,
-                COUNT(DISTINCT c.id_cliente)::INT AS clientes_unicos
-            FROM clientes c
-            JOIN vendas v ON v.id_cliente = c.id_cliente
+                COUNT(*)::INT AS total_movimentacoes,
+                COUNT(*) FILTER (WHERE f.saldo_movimentacao = 1)::INT AS admissoes,
+                COUNT(*) FILTER (WHERE f.saldo_movimentacao = -1)::INT AS desligamentos,
+                COALESCE(SUM(f.saldo_movimentacao), 0)::INT AS saldo_liquido,
+                COALESCE(ROUND(AVG(f.salario_mensal), 2), 0)::FLOAT AS media_salarial,
+                COALESCE(ROUND(PERCENTILE_CONT(0.5) WITHIN GROUP (ORDER BY f.salario_mensal)::NUMERIC, 2), 0)::FLOAT AS mediana_salarial,
+                COALESCE(ROUND(AVG(f.salario_hora), 2), 0)::FLOAT AS salario_hora_medio,
+                COALESCE(ROUND(100.0 * COUNT(*) FILTER (WHERE f.saldo_movimentacao = -1) / NULLIF(COUNT(*), 0), 2), 0)::FLOAT AS taxa_desligamento_pct
+            {base_joins}
             WHERE {where_sql};
             """,
             params,
         )
 
-        genero_faixa_etaria = _query_df(
+        genero_raca = _query_df(
             conn,
             f"""
             SELECT
-                c.genero,
-                c.faixa_etaria,
-                COUNT(DISTINCT c.id_cliente) AS clientes_unicos,
-                COUNT(v.id_venda) AS total_vendas,
-                ROUND(COUNT(v.id_venda)::NUMERIC / COUNT(DISTINCT c.id_cliente), 2)::FLOAT AS frequencia_media_compras
-            FROM clientes c
-            JOIN vendas v ON v.id_cliente = c.id_cliente
+                p.sexo,
+                p.raca_cor,
+                COUNT(*)::INT AS total_movimentacoes,
+                COUNT(*) FILTER (WHERE f.saldo_movimentacao = 1)::INT AS admissoes,
+                COUNT(*) FILTER (WHERE f.saldo_movimentacao = -1)::INT AS desligamentos,
+                SUM(f.saldo_movimentacao)::INT AS saldo_liquido,
+                ROUND(AVG(f.salario_mensal), 2)::FLOAT AS media_salarial,
+                ROUND(PERCENTILE_CONT(0.5) WITHIN GROUP (ORDER BY f.salario_mensal)::NUMERIC, 2)::FLOAT AS mediana_salarial,
+                ROUND(AVG(f.salario_hora), 2)::FLOAT AS salario_hora_medio,
+                ROUND(100.0 * COUNT(*) FILTER (WHERE f.saldo_movimentacao = -1) / NULLIF(COUNT(*), 0), 2)::FLOAT AS taxa_desligamento_pct
+            {base_joins}
             WHERE {where_sql}
-            GROUP BY c.genero, c.faixa_etaria
-            HAVING COUNT(DISTINCT c.id_cliente) >= 5
-            ORDER BY c.faixa_etaria, c.genero;
+            GROUP BY p.sexo, p.raca_cor
+            HAVING COUNT(*) >= 5
+            ORDER BY media_salarial DESC;
             """,
             params,
         )
 
-        regiao_faixa_renda = _query_df(
+        funil_lideranca = _query_df(
             conn,
             f"""
             SELECT
-                c.regiao,
-                c.faixa_renda,
-                COUNT(DISTINCT c.id_cliente) AS clientes_unicos,
-                ROUND(AVG(v.valor_total), 2)::FLOAT AS ticket_medio,
-                ROUND(SUM(v.valor_total), 2)::FLOAT AS faturamento_total
-            FROM clientes c
-            JOIN vendas v ON v.id_cliente = c.id_cliente
+                o.nivel_hierarquico,
+                p.sexo,
+                p.raca_cor,
+                COUNT(*)::INT AS total_movimentacoes,
+                ROUND(100.0 * COUNT(*) / SUM(COUNT(*)) OVER (PARTITION BY o.nivel_hierarquico), 2)::FLOAT AS participacao_nivel_pct,
+                ROUND(AVG(f.salario_mensal), 2)::FLOAT AS media_salarial,
+                ROUND(PERCENTILE_CONT(0.5) WITHIN GROUP (ORDER BY f.salario_mensal)::NUMERIC, 2)::FLOAT AS mediana_salarial,
+                ROUND(AVG(f.salario_hora), 2)::FLOAT AS salario_hora_medio,
+                SUM(f.saldo_movimentacao)::INT AS saldo_liquido,
+                ROUND(100.0 * COUNT(*) FILTER (WHERE f.saldo_movimentacao = -1) / NULLIF(COUNT(*), 0), 2)::FLOAT AS taxa_desligamento_pct
+            {base_joins}
             WHERE {where_sql}
-            GROUP BY c.regiao, c.faixa_renda
-            HAVING COUNT(DISTINCT c.id_cliente) >= 5
-            ORDER BY faturamento_total DESC;
+            GROUP BY o.nivel_hierarquico, p.sexo, p.raca_cor
+            HAVING COUNT(*) >= 5
+            ORDER BY o.nivel_hierarquico, participacao_nivel_pct DESC;
             """,
             params,
         )
 
-        genero_regiao = _query_df(
+        turnover_setor = _query_df(
             conn,
             f"""
             SELECT
-                c.regiao,
-                c.genero,
-                COUNT(DISTINCT c.id_cliente) AS clientes_unicos,
-                COUNT(v.id_venda) AS volume_vendas,
-                ROUND(
-                    100.0 * COUNT(v.id_venda) / SUM(COUNT(v.id_venda)) OVER (PARTITION BY c.regiao),
-                    2
-                )::FLOAT AS participacao_regional_pct
-            FROM clientes c
-            JOIN vendas v ON v.id_cliente = c.id_cliente
+                t.ano,
+                s.codigo_secao,
+                s.macrossetor,
+                s.nome_secao,
+                COUNT(*)::INT AS total_movimentacoes,
+                COUNT(*) FILTER (WHERE f.saldo_movimentacao = 1)::INT AS admissoes,
+                COUNT(*) FILTER (WHERE f.saldo_movimentacao = -1)::INT AS desligamentos,
+                SUM(f.saldo_movimentacao)::INT AS saldo_liquido,
+                ROUND(100.0 * COUNT(*) FILTER (WHERE f.saldo_movimentacao = -1) / NULLIF(COUNT(*), 0), 2)::FLOAT AS taxa_desligamento_pct,
+                ROUND(AVG(f.salario_mensal), 2)::FLOAT AS media_salarial,
+                ROUND(PERCENTILE_CONT(0.5) WITHIN GROUP (ORDER BY f.salario_mensal)::NUMERIC, 2)::FLOAT AS mediana_salarial,
+                ROUND(AVG(f.salario_hora), 2)::FLOAT AS salario_hora_medio
+            {base_joins}
             WHERE {where_sql}
-            GROUP BY c.regiao, c.genero
-            HAVING COUNT(DISTINCT c.id_cliente) >= 5
-            ORDER BY c.regiao, volume_vendas DESC;
+            GROUP BY t.ano, s.codigo_secao, s.macrossetor, s.nome_secao
+            HAVING COUNT(*) >= 5
+            ORDER BY t.ano DESC, total_movimentacoes DESC;
             """,
             params,
         )
 
-        faixa_etaria_canal = _query_df(
+        regiao_uf = _query_df(
             conn,
             f"""
             SELECT
-                c.faixa_etaria,
-                v.canal_venda,
-                COUNT(DISTINCT c.id_cliente) AS clientes_unicos,
-                COUNT(v.id_venda) AS total_pedidos,
-                ROUND(
-                    100.0 * COUNT(v.id_venda) / SUM(COUNT(v.id_venda)) OVER (PARTITION BY c.faixa_etaria),
-                    2
-                )::FLOAT AS participacao_canal_pct
-            FROM clientes c
-            JOIN vendas v ON v.id_cliente = c.id_cliente
+                l.regiao,
+                l.sigla_uf,
+                l.nome_uf,
+                p.sexo,
+                p.raca_cor,
+                COUNT(*)::INT AS total_movimentacoes,
+                SUM(f.saldo_movimentacao)::INT AS saldo_liquido,
+                ROUND(AVG(f.salario_mensal), 2)::FLOAT AS media_salarial,
+                ROUND(PERCENTILE_CONT(0.5) WITHIN GROUP (ORDER BY f.salario_mensal)::NUMERIC, 2)::FLOAT AS mediana_salarial,
+                ROUND(AVG(f.salario_hora), 2)::FLOAT AS salario_hora_medio,
+                ROUND(100.0 * COUNT(*) FILTER (WHERE f.saldo_movimentacao = -1) / NULLIF(COUNT(*), 0), 2)::FLOAT AS taxa_desligamento_pct
+            {base_joins}
             WHERE {where_sql}
-            GROUP BY c.faixa_etaria, v.canal_venda
-            HAVING COUNT(DISTINCT c.id_cliente) >= 5
-            ORDER BY c.faixa_etaria, v.canal_venda;
+            GROUP BY l.regiao, l.sigla_uf, l.nome_uf, p.sexo, p.raca_cor
+            HAVING COUNT(*) >= 5
+            ORDER BY l.regiao, l.sigla_uf;
             """,
             params,
         )
 
-        renda_categoria = _query_df(
+        escolaridade_intersec = _query_df(
             conn,
             f"""
             SELECT
-                c.faixa_renda,
-                p.categoria,
-                COUNT(DISTINCT c.id_cliente) AS clientes_unicos,
-                SUM(iv.quantidade)::INT AS total_itens_vendidos,
-                ROUND(SUM(iv.quantidade * iv.preco_unitario), 2)::FLOAT AS faturamento_categoria
-            FROM clientes c
-            JOIN vendas v ON v.id_cliente = c.id_cliente
-            JOIN itens_venda iv ON iv.id_venda = v.id_venda
-            JOIN produtos p ON p.id_produto = iv.id_produto
+                p.escolaridade,
+                p.sexo,
+                p.raca_cor,
+                COUNT(*)::INT AS total_movimentacoes,
+                SUM(f.saldo_movimentacao)::INT AS saldo_liquido,
+                ROUND(AVG(f.salario_mensal), 2)::FLOAT AS media_salarial,
+                ROUND(PERCENTILE_CONT(0.5) WITHIN GROUP (ORDER BY f.salario_mensal)::NUMERIC, 2)::FLOAT AS mediana_salarial,
+                ROUND(AVG(f.salario_hora), 2)::FLOAT AS salario_hora_medio,
+                ROUND(100.0 * COUNT(*) FILTER (WHERE f.saldo_movimentacao = -1) / NULLIF(COUNT(*), 0), 2)::FLOAT AS taxa_desligamento_pct
+            {base_joins}
             WHERE {where_sql}
-            GROUP BY c.faixa_renda, p.categoria
-            HAVING COUNT(DISTINCT c.id_cliente) >= 5
-            ORDER BY c.faixa_renda, faturamento_categoria DESC;
+            GROUP BY p.escolaridade, p.sexo, p.raca_cor
+            HAVING COUNT(*) >= 5
+            ORDER BY p.escolaridade, media_salarial DESC;
             """,
             params,
         )
 
-        reviews_agg = _query_df(
+        faixa_etaria_intersec = _query_df(
             conn,
             f"""
             SELECT
-                a.sentimento,
-                a.tema_reclamacao,
-                COUNT(*)::INT AS total_avaliacoes
-            FROM avaliacoes_clientes a
-            JOIN vendas v ON v.id_venda = a.id_venda
-            JOIN clientes c ON c.id_cliente = v.id_cliente
+                p.faixa_etaria,
+                p.sexo,
+                COUNT(*)::INT AS total_movimentacoes,
+                SUM(f.saldo_movimentacao)::INT AS saldo_liquido,
+                ROUND(AVG(f.salario_mensal), 2)::FLOAT AS media_salarial,
+                ROUND(PERCENTILE_CONT(0.5) WITHIN GROUP (ORDER BY f.salario_mensal)::NUMERIC, 2)::FLOAT AS mediana_salarial,
+                ROUND(AVG(f.salario_hora), 2)::FLOAT AS salario_hora_medio,
+                ROUND(100.0 * COUNT(*) FILTER (WHERE f.saldo_movimentacao = -1) / NULLIF(COUNT(*), 0), 2)::FLOAT AS taxa_desligamento_pct
+            {base_joins}
             WHERE {where_sql}
-            GROUP BY a.sentimento, a.tema_reclamacao
-            ORDER BY total_avaliacoes DESC;
-            """,
-            params,
-        )
-
-        reviews_sample = _query_df(
-            conn,
-            f"""
-            SELECT
-                v.data_venda,
-                v.canal_venda,
-                a.sentimento,
-                a.tema_reclamacao,
-                a.resumo_texto
-            FROM avaliacoes_clientes a
-            JOIN vendas v ON v.id_venda = a.id_venda
-            JOIN clientes c ON c.id_cliente = v.id_cliente
-            WHERE {where_sql}
-            ORDER BY v.data_venda DESC, a.id_avaliacao DESC
-            LIMIT 50;
+            GROUP BY p.faixa_etaria, p.sexo
+            HAVING COUNT(*) >= 5
+            ORDER BY p.faixa_etaria, p.sexo;
             """,
             params,
         )
@@ -237,11 +274,12 @@ def fetch_dashboard_data(
         table_counts = _query_df(
             conn,
             """
-            SELECT 'clientes' AS tabela, COUNT(*) AS total_registros FROM clientes
-            UNION ALL SELECT 'produtos', COUNT(*) FROM produtos
-            UNION ALL SELECT 'vendas', COUNT(*) FROM vendas
-            UNION ALL SELECT 'itens_venda', COUNT(*) FROM itens_venda
-            UNION ALL SELECT 'avaliacoes_clientes', COUNT(*) FROM avaliacoes_clientes;
+            SELECT 'dim_tempo' AS tabela, COUNT(*) AS total_registros FROM dim_tempo
+            UNION ALL SELECT 'dim_localidade', COUNT(*) FROM dim_localidade
+            UNION ALL SELECT 'dim_setor_cnae', COUNT(*) FROM dim_setor_cnae
+            UNION ALL SELECT 'dim_ocupacao_cbo', COUNT(*) FROM dim_ocupacao_cbo
+            UNION ALL SELECT 'dim_perfil_demografico', COUNT(*) FROM dim_perfil_demografico
+            UNION ALL SELECT 'fato_movimentacoes_caged', COUNT(*) FROM fato_movimentacoes_caged;
             """,
         )
 
@@ -258,13 +296,70 @@ def fetch_dashboard_data(
 
     return {
         "kpis": kpis_df.iloc[0].to_dict(),
-        "genero_faixa_etaria": genero_faixa_etaria,
-        "regiao_faixa_renda": regiao_faixa_renda,
-        "genero_regiao": genero_regiao,
-        "faixa_etaria_canal": faixa_etaria_canal,
-        "renda_categoria": renda_categoria,
-        "reviews_agg": reviews_agg,
-        "reviews_sample": reviews_sample,
+        "genero_raca": genero_raca,
+        "funil_lideranca": funil_lideranca,
+        "turnover_setor": turnover_setor,
+        "regiao_uf": regiao_uf,
+        "escolaridade_intersec": escolaridade_intersec,
+        "faixa_etaria_intersec": faixa_etaria_intersec,
         "table_counts": table_counts,
         "volumetry": volumetry.iloc[0].to_dict(),
     }
+
+
+def fetch_drilldown_data(
+    level: str,
+    anos: list[int],
+    regioes: list[str],
+    ufs: list[str],
+    sexos: list[str],
+    racas: list[str],
+    faixas_etarias: list[str],
+    selected_regiao: str | None = None,
+    selected_uf: str | None = None,
+    selected_setor: str | None = None,
+    conninfo: str | None = None,
+) -> pd.DataFrame:
+    """Consulta de drill-down hierárquico (Região -> UF -> Setor CNAE -> Top Ocupações CBO)."""
+    eff_regioes = [selected_regiao] if selected_regiao else regioes
+    eff_ufs = [selected_uf] if selected_uf else ufs
+    where_sql, params = _build_where(anos, eff_regioes, eff_ufs, sexos, racas, faixas_etarias)
+
+    if selected_setor:
+        where_sql += " AND s.nome_secao = %s"
+        params.append(selected_setor)
+
+    level_map = {
+        "Região": ("l.regiao", "l.regiao"),
+        "Estado (UF)": ("l.sigla_uf || ' - ' || l.nome_uf", "l.sigla_uf, l.nome_uf"),
+        "Setor (CNAE)": ("s.nome_secao", "s.nome_secao"),
+        "Ocupação (CBO)": ("o.titulo_ocupacao", "o.titulo_ocupacao"),
+    }
+    select_col, group_col = level_map.get(level, level_map["Região"])
+    limit_clause = "LIMIT 20" if level == "Ocupação (CBO)" else ""
+
+    sql = f"""
+        SELECT
+            {select_col} AS segmento,
+            COUNT(*)::INT AS total_movimentacoes,
+            COUNT(*) FILTER (WHERE f.saldo_movimentacao = 1)::INT AS admissoes,
+            COUNT(*) FILTER (WHERE f.saldo_movimentacao = -1)::INT AS desligamentos,
+            SUM(f.saldo_movimentacao)::INT AS saldo_liquido,
+            ROUND(AVG(f.salario_mensal), 2)::FLOAT AS media_salarial,
+            ROUND(PERCENTILE_CONT(0.5) WITHIN GROUP (ORDER BY f.salario_mensal)::NUMERIC, 2)::FLOAT AS mediana_salarial,
+            ROUND(AVG(f.salario_hora), 2)::FLOAT AS salario_hora_medio,
+            ROUND(100.0 * COUNT(*) FILTER (WHERE f.saldo_movimentacao = -1) / NULLIF(COUNT(*), 0), 2)::FLOAT AS taxa_desligamento_pct
+        FROM fato_movimentacoes_caged f
+        JOIN dim_tempo t ON t.competencia = f.competencia
+        JOIN dim_localidade l ON l.codigo_uf = f.codigo_uf
+        JOIN dim_setor_cnae s ON s.codigo_secao = f.codigo_secao
+        JOIN dim_ocupacao_cbo o ON o.codigo_cbo = f.codigo_cbo
+        JOIN dim_perfil_demografico p ON p.id_perfil = f.id_perfil
+        WHERE {where_sql}
+        GROUP BY {group_col}
+        HAVING COUNT(*) >= 5
+        ORDER BY total_movimentacoes DESC
+        {limit_clause};
+    """
+    with psycopg.connect(conninfo or get_conninfo()) as conn:
+        return _query_df(conn, sql, params)

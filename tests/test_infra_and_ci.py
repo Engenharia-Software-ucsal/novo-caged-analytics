@@ -3,20 +3,20 @@ from pathlib import Path
 import yaml
 
 
-def test_terraform_files_exist_and_mark_secrets_sensitive():
+def test_terraform_files_exist_in_terraform_dir_and_mark_secrets_sensitive():
     for filename in ("versions.tf", "variables.tf", "main.tf", "outputs.tf"):
-        assert (Path("infra") / filename).exists()
+        assert (Path("terraform") / filename).exists()
 
-    variables_tf = Path("infra/variables.tf").read_text(encoding="utf-8")
+    variables_tf = Path("terraform/variables.tf").read_text(encoding="utf-8")
     assert 'variable "aiven_api_token"' in variables_tf
     assert "sensitive   = true" in variables_tf or "sensitive = true" in variables_tf
 
-    outputs_tf = Path("infra/outputs.tf").read_text(encoding="utf-8")
+    outputs_tf = Path("terraform/outputs.tf").read_text(encoding="utf-8")
     assert 'output "pg_password"' in outputs_tf
     assert 'output "service_uri"' in outputs_tf
     assert outputs_tf.count("sensitive") >= 2
 
-    main_tf = Path("infra/main.tf").read_text(encoding="utf-8")
+    main_tf = Path("terraform/main.tf").read_text(encoding="utf-8")
     assert 'resource "aiven_pg"' in main_tf
     assert "pg_version" in main_tf
 
